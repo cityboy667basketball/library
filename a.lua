@@ -14,12 +14,12 @@ local OrionLib = {
 	Flags = {},
 	Themes = {
 		Default = {
-			Main = Color3.fromRGB(25, 25, 25),
-			Second = Color3.fromRGB(32, 32, 32),
-			Stroke = Color3.fromRGB(60, 60, 60),
-			Divider = Color3.fromRGB(60, 60, 60),
-			Text = Color3.fromRGB(240, 240, 240),
-			TextDark = Color3.fromRGB(150, 150, 150)
+			Main = Color3.fromRGB(18, 20, 26),
+			Second = Color3.fromRGB(24, 27, 35),
+			Stroke = Color3.fromRGB(91, 99, 120),
+			Divider = Color3.fromRGB(43, 48, 61),
+			Text = Color3.fromRGB(240, 242, 248),
+			TextDark = Color3.fromRGB(153, 160, 178)
 		}
 	},
 	SelectedTheme = "Default",
@@ -264,7 +264,8 @@ end)
 CreateElement("Stroke", function(Color, Thickness)
 	local Stroke = Create("UIStroke", {
 		Color = Color or Color3.fromRGB(255, 255, 255),
-		Thickness = Thickness or 1
+		Thickness = Thickness or 0.5,
+		Transparency = 0.88
 	})
 	return Stroke
 end)
@@ -465,7 +466,6 @@ end
 
 function OrionLib:MakeWindow(WindowConfig)
 	local FirstTab = true
-	local Minimized = false
 	local Loaded = false
 	local UIHidden = false
 
@@ -526,28 +526,6 @@ function OrionLib:MakeWindow(WindowConfig)
 	AddConnection(TabHolder.UIListLayout:GetPropertyChangedSignal("AbsoluteContentSize"), function()
 		TabHolder.CanvasSize = UDim2.new(0, 0, 0, TabHolder.UIListLayout.AbsoluteContentSize.Y + 16)
 	end)
-
-	local CloseBtn = SetChildren(SetProps(MakeElement("Button"), {
-		Size = UDim2.new(0.5, 0, 1, 0),
-		Position = UDim2.new(0.5, 0, 0, 0),
-		BackgroundTransparency = 1
-	}), {
-		AddThemeObject(SetProps(MakeElement("Image", "rbxassetid://7072725342"), {
-			Position = UDim2.new(0, 9, 0, 6),
-			Size = UDim2.new(0, 18, 0, 18)
-		}), "Text")
-	})
-
-	local MinimizeBtn = SetChildren(SetProps(MakeElement("Button"), {
-		Size = UDim2.new(0.5, 0, 1, 0),
-		BackgroundTransparency = 1
-	}), {
-		AddThemeObject(SetProps(MakeElement("Image", "rbxassetid://7072719338"), {
-			Position = UDim2.new(0, 9, 0, 6),
-			Size = UDim2.new(0, 18, 0, 18),
-			Name = "Ico"
-		}), "Text")
-	})
 
 	local DragPoint = SetProps(MakeElement("TFrame"), {
 		Size = UDim2.new(1, 0, 0, 50)
@@ -642,23 +620,337 @@ function OrionLib:MakeWindow(WindowConfig)
 			Name = "TopBar"
 		}), {
 			WindowName,
-			WindowTopBarLine,
-			AddThemeObject(SetChildren(SetProps(MakeElement("RoundFrame", Color3.fromRGB(255, 255, 255), 0, 7), {
-				Size = UDim2.new(0, 70, 0, 30),
-				Position = UDim2.new(1, -90, 0, 10)
-			}), {
-				AddThemeObject(MakeElement("Stroke"), "Stroke"),
-				AddThemeObject(SetProps(MakeElement("Frame"), {
-					Size = UDim2.new(0, 1, 1, 0),
-					Position = UDim2.new(0.5, 0, 0, 0)
-				}), "Stroke"), 
-				CloseBtn,
-				MinimizeBtn
-			}), "Second"), 
+			WindowTopBarLine
 		}),
 		DragPoint,
 		WindowStuff
 	}), "Main")
+
+	-- Estrutura principal: sidebar e conteúdo usam o mesmo espaço visual.
+	local theme = OrionLib.Themes[OrionLib.SelectedTheme]
+	local sidebarWidth = 220
+	local minimumSidebarWidth = 78
+	local maximumSidebarWidth = 320
+	local tabRecords = {}
+	local activeTab
+	local searchBox
+	local searchFrame
+	local resizingSidebar = false
+	local resizingWindow = false
+	local resizeMousePosition
+
+	MainWindow.Name = "OrionWindow"
+	MainWindow.Size = UDim2.new(0, 840, 0, 540)
+	MainWindow.Position = UDim2.new(0.5, -420, 0.5, -270)
+	MainWindow.BackgroundColor3 = theme.Main
+	MainWindow.ClipsDescendants = true
+	MainWindow.TopBar.Size = UDim2.new(1, 0, 0, 58)
+	WindowName.Position = UDim2.new(0, 22, 0, 0)
+	WindowName.Size = UDim2.new(1, -44, 1, 0)
+	WindowName.TextSize = 19
+	WindowName.Font = Enum.Font.GothamBold
+	WindowTopBarLine.Visible = false
+
+	-- O atalho de teclado continua funcionando sem controles na barra superior.
+	WindowStuff.Name = "Sidebar"
+	WindowStuff.BackgroundColor3 = theme.Main
+
+	for _, child in ipairs(WindowStuff:GetChildren()) do
+		if child:IsA("Frame") and child.Position.Y.Scale == 1 then
+			child.Visible = false
+		end
+	end
+
+	local SearchIcon = SetProps(MakeElement("Label", "⌕", 17), {
+		Size = UDim2.new(0, 30, 1, 0),
+		Position = UDim2.new(0, 10, 0, 0),
+		Font = Enum.Font.GothamBold,
+		TextXAlignment = Enum.TextXAlignment.Center
+	})
+
+	searchBox = SetProps(Create("TextBox", {
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ClearTextOnFocus = false,
+		Font = Enum.Font.GothamMedium,
+		PlaceholderColor3 = theme.TextDark,
+		PlaceholderText = "Search all features",
+		Position = UDim2.new(0, 40, 0, 0),
+		Size = UDim2.new(1, -52, 1, 0),
+		Text = "",
+		TextColor3 = theme.Text,
+		TextSize = 13,
+		TextXAlignment = Enum.TextXAlignment.Left,
+	}), {})
+
+	searchFrame = SetChildren(SetProps(MakeElement("RoundFrame", theme.Second, 0, 8), {
+		Name = "GlobalSearch",
+		Parent = WindowStuff,
+		Size = UDim2.new(1, -20, 0, 36),
+		Position = UDim2.new(0, 10, 0, 12)
+	}), {
+		SearchIcon,
+		searchBox
+	})
+
+	local searchStroke = MakeElement("Stroke", theme.Stroke, 0.5)
+	searchStroke.Transparency = 0.9
+	searchStroke.Parent = searchFrame
+
+	TabHolder.Name = "TabHolder"
+	TabHolder.BackgroundTransparency = 1
+	TabHolder.ScrollBarThickness = 2
+	TabHolder.ScrollBarImageTransparency = 1
+	TabHolder.UIListLayout.Padding = UDim.new(0, 6)
+	TabHolder.UIPadding.PaddingLeft = UDim.new(0, 8)
+	TabHolder.UIPadding.PaddingRight = UDim.new(0, 8)
+
+	local sidebarGrip = SetProps(MakeElement("Button"), {
+		Name = "SidebarResizeGrip",
+		Parent = MainWindow,
+		Size = UDim2.new(0, 8, 1, -70),
+		ZIndex = 10
+	})
+
+	local gripLine = SetProps(MakeElement("Frame", theme.Stroke), {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		BackgroundTransparency = 0.82,
+		BorderSizePixel = 0,
+		Position = UDim2.new(0.5, 0, 0.5, 0),
+		Size = UDim2.new(0, 1, 1, -34)
+	})
+	gripLine.Parent = sidebarGrip
+
+	local resizeGrip = SetChildren(SetProps(MakeElement("Button"), {
+		Name = "WindowResizeGrip",
+		Parent = MainWindow,
+		Position = UDim2.new(1, -26, 1, -26),
+		Size = UDim2.new(0, 26, 0, 26),
+		ZIndex = 10
+	}), {
+		SetProps(MakeElement("Label", "⋰", 20), {
+			Size = UDim2.fromScale(1, 1),
+			Font = Enum.Font.GothamBold,
+			TextColor3 = theme.TextDark,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			TextYAlignment = Enum.TextYAlignment.Center
+		})
+	})
+
+	local function setTabState(record, selected)
+		local title = record.button:FindFirstChild("Title")
+		local icon = record.button:FindFirstChild("Ico")
+		local highlight = record.button:FindFirstChild("Highlight")
+
+		if title then
+			title.Font = selected and Enum.Font.GothamBold or Enum.Font.GothamMedium
+			TweenService:Create(title, TweenInfo.new(0.18, Enum.EasingStyle.Quint), {
+				TextTransparency = selected and 0 or 0.42
+			}):Play()
+		end
+		if icon then
+			TweenService:Create(icon, TweenInfo.new(0.18, Enum.EasingStyle.Quint), {
+				ImageTransparency = selected and 0 or 0.42
+			}):Play()
+		end
+		if highlight then
+			TweenService:Create(highlight, TweenInfo.new(0.18, Enum.EasingStyle.Quint), {
+				BackgroundTransparency = selected and 0.76 or 1
+			}):Play()
+		end
+	end
+
+	local function selectTab(record)
+		if not record then
+			return
+		end
+
+		for _, candidate in ipairs(tabRecords) do
+			candidate.container.Visible = candidate == record
+			setTabState(candidate, candidate == record)
+		end
+
+		activeTab = record
+	end
+
+	local function getSearchRoots(record)
+		local roots = {}
+		for _, descendant in ipairs(record.container:GetDescendants()) do
+			if descendant:IsA("GuiObject") then
+				local parent = descendant.Parent
+				if parent == record.container or (parent and parent.Name == "Holder") then
+					table.insert(roots, descendant)
+				end
+			end
+		end
+		return roots
+	end
+
+	local function matchesSearch(root, query)
+		for _, descendant in ipairs(root:GetDescendants()) do
+			if descendant:IsA("TextLabel") or descendant:IsA("TextButton") then
+				if string.find(string.lower(descendant.Text), query, 1, true) then
+					return true
+				end
+			end
+		end
+		return false
+	end
+
+	local function updateSearch()
+		local query = string.lower(searchBox.Text:gsub("^%s*(.-)%s*$", "%1"))
+		local bestRecord
+		local bestCount = 0
+
+		for _, record in ipairs(tabRecords) do
+			local roots = getSearchRoots(record)
+			local sectionMatches = {}
+			local resultCount = 0
+
+			for _, root in ipairs(roots) do
+				root.Visible = true
+			end
+
+			if query ~= "" then
+				local matchedRoots = {}
+				for _, root in ipairs(roots) do
+					local matched = matchesSearch(root, query)
+					matchedRoots[root] = matched
+					if matched then
+						resultCount += 1
+						if root.Parent and root.Parent.Name == "Holder" then
+							sectionMatches[root.Parent.Parent] = true
+						end
+					end
+				end
+
+				for _, root in ipairs(roots) do
+					local matched = matchedRoots[root]
+					if root.Parent and root.Parent.Name == "Holder" then
+						root.Visible = matched
+					elseif root:FindFirstChild("Holder") then
+						root.Visible = matched or sectionMatches[root]
+					else
+						root.Visible = matched
+					end
+				end
+
+				record.button.Visible = resultCount > 0
+				if resultCount > bestCount then
+					bestRecord = record
+					bestCount = resultCount
+				end
+			else
+				record.button.Visible = true
+			end
+		end
+
+		if query ~= "" and bestRecord then
+			selectTab(bestRecord)
+		elseif query == "" then
+			selectTab(activeTab or tabRecords[1])
+		end
+	end
+
+	local function updateLayout()
+		local compact = sidebarWidth <= 118
+		local searchInHeader = sidebarWidth <= 170 or MainWindow.AbsoluteSize.X < 680
+
+		WindowStuff.Size = UDim2.new(0, sidebarWidth, 1, -58)
+		WindowStuff.Position = UDim2.new(0, 0, 0, 58)
+		TabHolder.Position = UDim2.new(0, 0, 0, 58)
+		TabHolder.Size = UDim2.new(1, 0, 1, -70)
+		sidebarGrip.Position = UDim2.new(0, sidebarWidth - 4, 0, 68)
+
+		for _, record in ipairs(tabRecords) do
+			record.container.Position = UDim2.new(0, sidebarWidth, 0, 58)
+			record.container.Size = UDim2.new(1, -sidebarWidth, 1, -58)
+
+			local title = record.button:FindFirstChild("Title")
+			local icon = record.button:FindFirstChild("Ico")
+			if compact then
+				if title then title.Visible = false end
+				if icon then icon.Position = UDim2.new(0.5, -9, 0.5, 0) end
+			else
+				if title then
+					title.Visible = true
+					title.Position = UDim2.new(0, 46, 0, 0)
+					title.Size = UDim2.new(1, -56, 1, 0)
+				end
+				if icon then icon.Position = UDim2.new(0, 16, 0.5, 0) end
+			end
+		end
+
+		if searchInHeader then
+			searchFrame.Parent = MainWindow.TopBar
+			searchFrame.AnchorPoint = Vector2.new(1, 0)
+			searchFrame.Position = UDim2.new(1, -16, 0, 11)
+			searchFrame.Size = UDim2.new(0, 240, 0, 36)
+			WindowName.Size = UDim2.new(1, -280, 1, 0)
+		else
+			searchFrame.Parent = WindowStuff
+			searchFrame.AnchorPoint = Vector2.new(0, 0)
+			searchFrame.Position = UDim2.new(0, 10, 0, 12)
+			searchFrame.Size = UDim2.new(1, -20, 0, 36)
+			WindowName.Size = UDim2.new(1, -44, 1, 0)
+		end
+	end
+
+	AddConnection(searchBox:GetPropertyChangedSignal("Text"), updateSearch)
+	AddConnection(MainWindow:GetPropertyChangedSignal("AbsoluteSize"), updateLayout)
+
+	AddConnection(sidebarGrip.InputBegan, function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 then
+			resizingSidebar = true
+			resizeMousePosition = input.Position
+		end
+	end)
+
+	AddConnection(resizeGrip.InputBegan, function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 then
+			resizingWindow = true
+			resizeMousePosition = input.Position
+		end
+	end)
+
+	AddConnection(UserInputService.InputChanged, function(input)
+		if input.UserInputType ~= Enum.UserInputType.MouseMovement or not resizeMousePosition then
+			return
+		end
+
+		local delta = input.Position - resizeMousePosition
+		resizeMousePosition = input.Position
+
+		if resizingSidebar then
+			sidebarWidth = math.clamp(sidebarWidth + delta.X, minimumSidebarWidth, maximumSidebarWidth)
+			updateLayout()
+		elseif resizingWindow then
+			MainWindow.Size = UDim2.new(
+				0,
+				math.clamp(MainWindow.Size.X.Offset + delta.X, 600, 1200),
+				0,
+				math.clamp(MainWindow.Size.Y.Offset + delta.Y, 380, 820)
+			)
+		end
+	end)
+
+	AddConnection(UserInputService.InputEnded, function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 then
+			resizingSidebar = false
+			resizingWindow = false
+			resizeMousePosition = nil
+		end
+	end)
+
+	-- RightShift preserva o atalho de visibilidade sem depender de controles na janela.
+	AddConnection(UserInputService.InputBegan, function(input, processed)
+		if not processed and input.KeyCode == Enum.KeyCode.RightShift then
+			UIHidden = not UIHidden
+			MainWindow.Visible = not UIHidden
+		end
+	end)
+
+	updateLayout()
 
 	if WindowConfig.ShowIcon then
 		WindowName.Position = UDim2.new(0, 50, 0, -24)
@@ -670,43 +962,6 @@ function OrionLib:MakeWindow(WindowConfig)
 	end	
 
 	AddDraggingFunctionality(DragPoint, MainWindow)
-
-	AddConnection(CloseBtn.MouseButton1Up, function()
-		MainWindow.Visible = false
-		UIHidden = true
-		OrionLib:MakeNotification({
-			Name = "Interface Hidden",
-			Content = "Tap RightShift to reopen the interface",
-			Time = 5
-		})
-		WindowConfig.CloseCallback()
-	end)
-
-	AddConnection(UserInputService.InputBegan, function(Input)
-		if Input.KeyCode == Enum.KeyCode.RightShift and UIHidden then
-			MainWindow.Visible = true
-		end
-	end)
-
-	AddConnection(MinimizeBtn.MouseButton1Up, function()
-		if Minimized then
-			TweenService:Create(MainWindow, TweenInfo.new(0.5, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {Size = UDim2.new(0, 615, 0, 344)}):Play()
-			MinimizeBtn.Ico.Image = "rbxassetid://7072719338"
-			wait(.02)
-			MainWindow.ClipsDescendants = false
-			WindowStuff.Visible = true
-			WindowTopBarLine.Visible = true
-		else
-			MainWindow.ClipsDescendants = true
-			WindowTopBarLine.Visible = false
-			MinimizeBtn.Ico.Image = "rbxassetid://7072720870"
-
-			TweenService:Create(MainWindow, TweenInfo.new(0.5, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {Size = UDim2.new(0, WindowName.TextBounds.X + 140, 0, 50)}):Play()
-			wait(0.1)
-			WindowStuff.Visible = false	
-		end
-		Minimized = not Minimized    
-	end)
 
 	local function LoadSequence()
 		MainWindow.Visible = false
@@ -753,9 +1008,14 @@ function OrionLib:MakeWindow(WindowConfig)
 		TabConfig.PremiumOnly = TabConfig.PremiumOnly or false
 
 		local TabFrame = SetChildren(SetProps(MakeElement("Button"), {
-			Size = UDim2.new(1, 0, 0, 30),
+			Size = UDim2.new(1, 0, 0, 42),
 			Parent = TabHolder
 		}), {
+			SetProps(MakeElement("RoundFrame", Color3.fromRGB(126, 145, 255), 0, 8), {
+				BackgroundTransparency = 1,
+				Name = "Highlight",
+				Size = UDim2.fromScale(1, 1)
+			}),
 			AddThemeObject(SetProps(MakeElement("Image", TabConfig.Icon), {
 				AnchorPoint = Vector2.new(0, 0.5),
 				Size = UDim2.new(0, 18, 0, 18),
@@ -791,31 +1051,36 @@ function OrionLib:MakeWindow(WindowConfig)
 			Container.CanvasSize = UDim2.new(0, 0, 0, Container.UIListLayout.AbsoluteContentSize.Y + 30)
 		end)
 
+		local record = {
+			button = TabFrame,
+			container = Container
+		}
+		table.insert(tabRecords, record)
+		updateLayout()
+
 		if FirstTab then
 			FirstTab = false
-			TabFrame.Ico.ImageTransparency = 0
-			TabFrame.Title.TextTransparency = 0
-			TabFrame.Title.Font = Enum.Font.GothamBlack
-			Container.Visible = true
+			selectTab(record)
 		end    
 
 		AddConnection(TabFrame.MouseButton1Click, function()
-			for _, Tab in next, TabHolder:GetChildren() do
-				if Tab:IsA("TextButton") then
-					Tab.Title.Font = Enum.Font.GothamSemibold
-					TweenService:Create(Tab.Ico, TweenInfo.new(0.25, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {ImageTransparency = 0.4}):Play()
-					TweenService:Create(Tab.Title, TweenInfo.new(0.25, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {TextTransparency = 0.4}):Play()
-				end    
+			selectTab(record)
+		end)
+
+		AddConnection(TabFrame.MouseEnter, function()
+			if activeTab ~= record and TabFrame:FindFirstChild("Highlight") then
+				TweenService:Create(TabFrame.Highlight, TweenInfo.new(0.18, Enum.EasingStyle.Quint), {
+					BackgroundTransparency = 0.9
+				}):Play()
 			end
-			for _, ItemContainer in next, MainWindow:GetChildren() do
-				if ItemContainer.Name == "ItemContainer" then
-					ItemContainer.Visible = false
-				end    
-			end  
-			TweenService:Create(TabFrame.Ico, TweenInfo.new(0.25, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {ImageTransparency = 0}):Play()
-			TweenService:Create(TabFrame.Title, TweenInfo.new(0.25, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {TextTransparency = 0}):Play()
-			TabFrame.Title.Font = Enum.Font.GothamBlack
-			Container.Visible = true   
+		end)
+
+		AddConnection(TabFrame.MouseLeave, function()
+			if activeTab ~= record and TabFrame:FindFirstChild("Highlight") then
+				TweenService:Create(TabFrame.Highlight, TweenInfo.new(0.18, Enum.EasingStyle.Quint), {
+					BackgroundTransparency = 1
+				}):Play()
+			end
 		end)
 
 		local function GetElements(ItemParent)
@@ -841,9 +1106,10 @@ function OrionLib:MakeWindow(WindowConfig)
 				end
 				return LabelFunction
 			end
-			function ElementFunction:AddParagraph(Text, Content)
+			function ElementFunction:AddParagraph(Text, Content, Align)
 				Text = Text or "Text"
 				Content = Content or "Content"
+				Align = Align or "Center"
 
 				local ParagraphFrame = AddThemeObject(SetChildren(SetProps(MakeElement("RoundFrame", Color3.fromRGB(255, 255, 255), 0, 5), {
 					Size = UDim2.new(1, 0, 0, 30),
@@ -851,10 +1117,11 @@ function OrionLib:MakeWindow(WindowConfig)
 					Parent = ItemParent
 				}), {
 					AddThemeObject(SetProps(MakeElement("Label", Text, 15), {
-						Size = UDim2.new(1, -12, 0, 14),
+						Size = UDim2.new(1, -24, 0, 14),
 						Position = UDim2.new(0, 12, 0, 10),
 						Font = Enum.Font.GothamBold,
-						Name = "Title"
+						Name = "Title",
+						TextXAlignment = Enum.TextXAlignment.Center
 					}), "Text"),
 					AddThemeObject(SetProps(MakeElement("Label", "", 13), {
 						Size = UDim2.new(1, -24, 0, 0),
@@ -862,8 +1129,8 @@ function OrionLib:MakeWindow(WindowConfig)
 						Font = Enum.Font.GothamSemibold,
 						Name = "Content",
 						TextWrapped = true
+						TextXAlignment = Enum.TextXAlignment[Align] or Enum.TextXAlignment.Center
 					}), "TextDark"),
-					AddThemeObject(MakeElement("Stroke"), "Stroke")
 				}), "Second")
 
 				AddConnection(ParagraphFrame.Content:GetPropertyChangedSignal("Text"), function()
